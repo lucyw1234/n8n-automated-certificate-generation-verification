@@ -1,0 +1,673 @@
+{
+  "name": "Certificate Issuance + QR Verification Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_CERTIFICATE_ISSUE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_ISSUANCE_SHEET_NAME",
+          "mode": "list"
+        },
+        "event": "rowUpdate",
+        "options": {
+          "columnsToWatch": [
+            "Certificate Status"
+          ]
+        }
+      },
+      "id": "watch-eligible-update",
+      "name": "Watch for Eligible Update",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -576,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "approved",
+              "leftValue": "={{ $json['Certificate Status'] }}",
+              "rightValue": "APPROVED",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "not-sent",
+              "leftValue": "={{ $json['Email Status'] }}",
+              "rightValue": "Sent",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "eligible-not-sent",
+      "name": "Eligible And Not Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "student-name",
+              "name": "studentName",
+              "type": "string",
+              "value": "={{ $json['Full Name'] }}"
+            },
+            {
+              "id": "programme",
+              "name": "programme",
+              "type": "string",
+              "value": "={{ $json['Programme'] }}"
+            },
+            {
+              "id": "email",
+              "name": "studentEmail",
+              "type": "string",
+              "value": "={{ $json['Email'] }}"
+            },
+            {
+              "id": "file-name",
+              "name": "File Name",
+              "type": "string",
+              "value": "={{ `Certificate_${$json['Full Name'].replace(/\\s+/g, '_')}_${$json['Certificate ID']}.pdf` }}"
+            },
+            {
+              "id": "completion-date",
+              "name": "completionDate",
+              "type": "string",
+              "value": "={{ DateTime.fromISO('1899-12-30').plus({ days: $json['Completion Date'] }).toFormat('dd MMMM yyyy') }}"
+            },
+            {
+              "id": "certificate-id",
+              "name": "certificateId",
+              "type": "string",
+              "value": "={{ $json['Certificate ID'] }}"
+            },
+            {
+              "id": "certificate-status",
+              "name": "certificateStatus",
+              "type": "string",
+              "value": "={{ $json['Certificate Status'] }}"
+            },
+            {
+              "id": "verification-url",
+              "name": "verificationUrl",
+              "type": "string",
+              "value": "=YOUR_VERIFICATION_BASE_URL/verify/{{ $json['Certificate ID'] }}"
+            }
+          ]
+        }
+      },
+      "id": "prepare-data",
+      "name": "Prepare Certificate Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -128,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_CERTIFICATE_ISSUE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_VERIFICATION_SHEET_NAME",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Certificate ID": "={{ $json.certificateId }}",
+            "Student Name": "={{ $json.studentName }}",
+            "Programme": "={{ $json.programme }}",
+            "Completion Date": "={{ $json.completionDate }}",
+            "Status": "={{ $json.certificateStatus }}"
+          },
+          "matchingColumns": []
+        }
+      },
+      "id": "append-verification",
+      "name": "Append Verification Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        80,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.qrserver.com/v1/create-qr-code/",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "size",
+              "value": "500x500"
+            },
+            {
+              "name": "data",
+              "value": "={{ $('Prepare Certificate Data').item.json.verificationUrl }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "generate-qr",
+      "name": "Generate QR Code",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        304,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "name": "=Certificate QR Code - {{ $('Prepare Certificate Data').item.json.certificateId }}.png",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_QR_CODE_FOLDER_ID",
+          "mode": "id"
+        }
+      },
+      "id": "upload-qr",
+      "name": "Upload QR Code",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        528,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "share",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Upload QR Code').item.json.id }}",
+          "mode": "id"
+        },
+        "permissionsUi": {
+          "permissionsValues": {
+            "role": "reader",
+            "type": "anyone"
+          }
+        }
+      },
+      "id": "share-qr",
+      "name": "Share QR Code",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        752,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "copy",
+        "fileId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SLIDES_TEMPLATE_ID",
+          "mode": "id"
+        },
+        "name": "={{ $('Prepare Certificate Data').item.json['File Name'] }}"
+      },
+      "id": "copy-template",
+      "name": "Copy Certificate Template",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        976,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "replaceText",
+        "presentationId": "={{ $node['Copy Certificate Template'].json['id'] }}",
+        "textUi": {
+          "textValues": [
+            {
+              "matchCase": true,
+              "text": "{{FULL_NAME}}",
+              "replaceText": "={{ $('Prepare Certificate Data').item.json.studentName }}"
+            },
+            {
+              "text": "{{COMPLETION_DATE}}",
+              "replaceText": "={{ $('Prepare Certificate Data').item.json.completionDate }}"
+            },
+            {
+              "text": "{{CERTIFICATE_ID}}",
+              "replaceText": "={{ $('Prepare Certificate Data').item.json.certificateId }}"
+            },
+            {
+              "text": "{{VERIFICATION_URL}}",
+              "replaceText": "={{ $('Prepare Certificate Data').item.json.verificationUrl }}"
+            }
+          ]
+        }
+      },
+      "id": "personalize",
+      "name": "Personalize Certificate",
+      "type": "n8n-nodes-base.googleSlides",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://slides.googleapis.com/v1/presentations/{{$node['Copy Certificate Template'].json['id']}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api"
+      },
+      "id": "find-placeholder",
+      "name": "Find QR Placeholder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1424,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const presentation = $input.first().json;\nconst slides = presentation.slides || [];\nlet qrElement = null;\n\nfor (const slide of slides) {\n  for (const element of (slide.pageElements || [])) {\n    const text = element.shape?.text?.textElements\n      ?.map(e => e.textRun?.content || '')\n      .join('') || '';\n\n    if (text.includes('{{QR_CODE}}')) {\n      qrElement = element;\n      break;\n    }\n  }\n  if (qrElement) break;\n}\n\nif (!qrElement) {\n  throw new Error('Could not find {{QR_CODE}} in the presentation. Add {{QR_CODE}} as a text placeholder in the certificate template.');\n}\n\nreturn [{\n  json: {\n    qrObjectId: qrElement.objectId,\n    qrSize: qrElement.size,\n    qrTransform: qrElement.transform\n  }\n}];"
+      },
+      "id": "extract-placeholder",
+      "name": "Extract QR Placeholder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://slides.googleapis.com/v1/presentations/{{$node['Copy Certificate Template'].json['id']}}:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"requests\": [\n    {\n      \"createImage\": {\n        \"objectId\": \"qr_{{ $('Prepare Certificate Data').item.json.certificateId.replace(/[^a-zA-Z0-9_-]/g, '_') }}_{{ $execution.id }}\",\n        \"url\": \"{{ $('Upload QR Code').item.json.webContentLink }}\",\n        \"elementProperties\": {\n          \"pageObjectId\": \"p\",\n          \"size\": {\n            \"width\": {\n              \"magnitude\": 700000,\n              \"unit\": \"EMU\"\n            },\n            \"height\": {\n              \"magnitude\": 700000,\n              \"unit\": \"EMU\"\n            }\n          },\n          \"transform\": {\n            \"scaleX\": 1,\n            \"scaleY\": 1,\n            \"translateX\": 5950000,\n            \"translateY\": 4260000,\n            \"unit\": \"EMU\"\n          }\n        }\n      }\n    },\n    {\n      \"deleteObject\": {\n        \"objectId\": \"{{ $('Extract QR Placeholder').item.json.qrObjectId }}\"\n      }\n    }\n  ]\n}"
+      },
+      "id": "insert-qr",
+      "name": "Insert QR Into Certificate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1872,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.presentationId }}/export",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "mimeType",
+              "value": "application/pdf"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "export-pdf",
+      "name": "Export Personalized Certificate as PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2096,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n\nif (!item.binary?.data) {\n  throw new Error('No PDF binary found in binary.data');\n}\n\nconst studentName = $('Prepare Certificate Data').item.json.studentName;\nconst certificateId = $('Prepare Certificate Data').item.json.certificateId;\n\nitem.binary.data.fileName = `Certificate - ${studentName} - ${certificateId}.pdf`;\n\nreturn [item];"
+      },
+      "id": "rename-binary",
+      "name": "Rename Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $('Prepare Certificate Data').item.json.certificateId }} - {{ $('Prepare Certificate Data').item.json.studentName }}.pdf",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_CERTIFICATE_PDF_FOLDER_ID",
+          "mode": "id"
+        }
+      },
+      "id": "upload-pdf",
+      "name": "Upload Certificate PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2544,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Certificate Data').item.json.studentEmail }}",
+        "subject": "=Congratulations, {{ $('Prepare Certificate Data').item.json.studentName }} | Your Certificate of Completion",
+        "emailType": "text",
+        "message": "=Dear {{ $('Prepare Certificate Data').item.json.studentName }},\n\nCongratulations on successfully completing the training programme.\n\nYour official Certificate of Completion is attached to this email.\n\nCertificate ID: {{ $('Prepare Certificate Data').item.json.certificateId }}\n\nYou can add your certificate to your LinkedIn profile, portfolio and future job applications.\n\nKeep practising your skills and pursuing new opportunities.\n\nWarm regards,\n\nYOUR ORGANISATION NAME",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          }
+        }
+      },
+      "id": "email-certificate",
+      "name": "Email Certificate to Student",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2544,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_CERTIFICATE_ISSUE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_ISSUANCE_SHEET_NAME",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Email": "={{ $('Prepare Certificate Data').item.json.studentEmail }}",
+            "Date Sent": "={{ $now.toFormat('dd MMMM yyyy') }}",
+            "Email Status": "Sent",
+            "Certificate URL": "={{ $('Upload Certificate PDF').item.json.webViewLink }}"
+          },
+          "matchingColumns": [
+            "Email"
+          ]
+        }
+      },
+      "id": "mark-sent",
+      "name": "Mark Certificate Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2768,
+        -176
+      ]
+    }
+  ],
+  "connections": {
+    "Watch for Eligible Update": {
+      "main": [
+        [
+          {
+            "node": "Eligible And Not Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eligible And Not Sent?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Certificate Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Certificate Data": {
+      "main": [
+        [
+          {
+            "node": "Append Verification Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Verification Record": {
+      "main": [
+        [
+          {
+            "node": "Generate QR Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate QR Code": {
+      "main": [
+        [
+          {
+            "node": "Upload QR Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload QR Code": {
+      "main": [
+        [
+          {
+            "node": "Share QR Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share QR Code": {
+      "main": [
+        [
+          {
+            "node": "Copy Certificate Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy Certificate Template": {
+      "main": [
+        [
+          {
+            "node": "Personalize Certificate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personalize Certificate": {
+      "main": [
+        [
+          {
+            "node": "Find QR Placeholder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find QR Placeholder": {
+      "main": [
+        [
+          {
+            "node": "Extract QR Placeholder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract QR Placeholder": {
+      "main": [
+        [
+          {
+            "node": "Insert QR Into Certificate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert QR Into Certificate": {
+      "main": [
+        [
+          {
+            "node": "Export Personalized Certificate as PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export Personalized Certificate as PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload Certificate PDF",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Rename Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rename Binary": {
+      "main": [
+        [
+          {
+            "node": "Email Certificate to Student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Certificate to Student": {
+      "main": [
+        [
+          {
+            "node": "Mark Certificate Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Certificate PDF": {
+      "main": [
+        [
+          {
+            "node": "Mark Certificate Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
